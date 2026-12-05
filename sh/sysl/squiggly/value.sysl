@@ -181,7 +181,6 @@ impl Eq for Value
             Obj(fs) -> maps_equal(es, fs)
             _ -> false
         Lambda(_) -> false
-end Value
 
 private lists_equal(xs: Buf[Value], ys: Buf[Value]) -> bool
     if xs.len() != ys.len() then return false
