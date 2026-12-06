@@ -9,14 +9,14 @@
 // This is the block a consumer writes to reach it:
 //
 //     dependencies {
-//       squiggly { git = "github.com/sysl-lang/squiggly", version = "0.1.4" }
+//       squiggly { git = "github.com/sysl-lang/squiggly", version = "0.1.5" }
 //     }
 //
 // The coordinate names the package, `squiggly`; the module a program imports is `sh.sysl.squiggly`.
 
 package {
   name    = "squiggly"
-  version = "0.1.4"
+  version = "0.1.5"
 
   // **The oldest compiler this builds with**, which is the one it was written and tested against.
   sysl = "0.10.0"
@@ -28,7 +28,7 @@ package {
 dependencies {
   parsing { git = "github.com/sysl-lang/parsing", version = "0.14.2" }
   toml    { git = "github.com/sysl-lang/toml",    version = "0.1.6" }
-  json    { git = "github.com/sysl-lang/json",    version = "0.2.5" }
+  json    { git = "github.com/sysl-lang/json",    version = "0.2.6" }
 }
 
 // **`heap = true`, because a value is a tree.** Lists and maps are `Buf`s, the output is gathered in

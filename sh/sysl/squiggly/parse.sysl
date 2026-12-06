@@ -649,10 +649,11 @@ private postfix(p: *P) -> Result[Expr, Diagnostic]
             val n = p.next()
 
             n.tok match
-                Word(w) -> if n.spaced then
-                    return Err(expected(n.at, "a field name written straight after the `.`", "a space"))
-                else
-                    e = Field(p.from(start), e, w)
+                Word(w) ->
+                    if n.spaced then
+                        return Err(expected(n.at, "a field name written straight after the `.`", "a space"))
+                    else
+                        e = Field(p.from(start), e, w)
                 _ -> return Err(expected(n.at, "a field name after `.`", found(n)))
         elif is_sym(t, "[") then
             p.next()
