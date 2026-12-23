@@ -1,6 +1,6 @@
 module sh.sysl.squiggly
 
-import sh.sysl.json.Json
+import sh.sysl.json.{Decimal, Json}
 import sh.sysl.toml
 import sysl.buf.{Buf, buf}
 import sysl.text.parse_real
@@ -43,14 +43,23 @@ from_toml(v: toml.Value) -> Value
             Obj(out)
 end from_toml
 
-/** A JSON value as a template value. An integer too large for 64 bits becomes a real. */
+// The largest magnitude up to which a `real` holds every whole number.
+private const ExactRealWhole: long = 9007199254740992
+
+/** A JSON value as a template value.
+ *
+ * A whole number that fits 64 bits is an integer with every digit, however the document spelled it:
+ * `3` and `1e3` are `Int`s, and so is `9007199254740993.0`, which a `real` would round. Any other
+ * number with a fraction is the nearest `real`, and so is a whole number past 64 bits, which a
+ * template value cannot hold exactly.
+ */
 from_json(v: Json) -> Value
     v match
         Json.Null -> Null
         Json.Bool(b) -> Bool(b)
         Json.Int(n) -> Int(n)
-        Json.Big(digits) -> Real(parse_real(digits).unwrap_or(0.0))
-        Json.Real(x) -> Real(x)
+        Json.Big(digits) -> from_digits(digits)
+        Json.Dec(d) -> from_decimal(d)
         Json.Str(s) -> Str(s)
         Json.Arr(items) ->
             val out: Buf[Value] = buf()
@@ -65,6 +74,28 @@ from_json(v: Json) -> Value
 
             Obj(out)
 end from_json
+
+// A whole number past a `long`. Digits no `real` can be read from -- only a hand-built `Big` holds
+// such -- stay the text they are.
+private from_digits(digits: string) -> Value
+    parse_real(digits) match
+        Ok(x) -> Real(x)
+        Err(_) -> Str(digits)
+
+// A number written with a fraction. It is an `Int` only where it is whole, fits a `long` and is
+// larger than a `real` counts exactly; `1.0` stays a `real`, as the document wrote it.
+private from_decimal(d: Decimal) -> Value
+    d.trunc(0) match
+        Ok(whole) ->
+            if whole.same(d) then
+                whole.to_long() match
+                    Some(n) ->
+                        if n > ExactRealWhole || n < -ExactRealWhole then return Int(n)
+                    None -> ()
+        Err(_) -> ()
+
+    Real(d.to_real())
+end from_decimal
 
 // `09:30:00`, with the fraction only where there is one.
 private iso_time(t: Time) -> string

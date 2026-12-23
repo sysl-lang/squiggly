@@ -6,7 +6,7 @@ language juicer's themes are written in — Go templates and Liquid in spirit �
 
 ```
 dependencies {
-  squiggly { git = "github.com/sysl-lang/squiggly", version = "0.1.5" }
+  squiggly { git = "github.com/sysl-lang/squiggly", version = "0.2.0" }
 }
 ```
 
@@ -86,6 +86,8 @@ enum Value
 - `from_toml` and `from_json` convert those packages' values; TOML's dates become ISO 8601 text, which
   `format` and `unix` read. `new_obj().put(k, v)`, `new_list().push(v)`, `list_of`, `strings_of` build
   one by hand.
+- **A JSON whole number that fits 64 bits keeps every digit**, `9007199254740993.0` included. Any
+  other number with a fraction, and any whole number past 64 bits, is the nearest real.
 
 ## The engine
 
@@ -208,7 +210,7 @@ wants it.
 
 ## Tests
 
-`sysl test .` — 154 tests: every Scala squiggly test ported (with the changed expectations above
+`sysl test .` — 159 tests: every Scala squiggly test ported (with the changed expectations above
 named where they are), the parse and render errors with their places, every builtin's answer and
 refusal, the conversions, and the corpus. The suite passes under
 `SYSL_EXTRA_CFLAGS="-fsanitize=address -g"`; the package is pure sysl, so all of it is instrumented.

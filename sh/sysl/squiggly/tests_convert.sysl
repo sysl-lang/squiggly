@@ -29,6 +29,70 @@ json_converts()
 
     assert_eq(run(v, "[{{ .n }}] {{ .big > 1e29 }} {{ .xs }}"), "[] true [1, 2.5, s, true]")
 
+// The `x` of `{"x": <number>}`, converted and then printed.
+private shown(number: string) -> string = run(number_doc(number), "{{ .x }}")
+
+private number_doc(number: string) -> Value = json_value("{\"x\": " + number + "}")
+
+private is_int(number: string) -> bool = number_doc(number).get("x").unwrap() match
+    Int(_) -> true
+    _ -> false
+
+@test("a whole JSON number that fits 64 bits is an integer with every digit")
+json_whole_numbers()
+    assert_eq(shown("3"), "3")
+    assert_eq(shown("-0"), "0")
+    assert_eq(shown("1e3"), "1000")
+    assert_eq(shown("1E+2"), "100")
+    assert_eq(shown("9007199254740993"), "9007199254740993")
+    assert_eq(shown("9223372036854775807"), "9223372036854775807")
+    assert_eq(shown("-9223372036854775808"), "-9223372036854775808")
+    assert(is_int("1e3"))
+    assert(is_int("-9223372036854775808"))
+    assert_eq(run(number_doc("9007199254740993"), "{{ .x + 1 }}"), "9007199254740994")
+
+@test("a whole number written with a fraction keeps the digits a real would round off")
+json_whole_decimals()
+    assert_eq(shown("9007199254740993.0"), "9007199254740993")
+    assert_eq(shown("-9007199254740993.00"), "-9007199254740993")
+    assert_eq(shown("9223372036854775807.0"), "9223372036854775807")
+    assert_eq(shown("-9223372036854775808.0"), "-9223372036854775808")
+    assert(is_int("9007199254740993.0"))
+    assert(is_int("-9007199254740993.0"))
+
+    // Within what a `real` counts exactly, a number written with a fraction stays a `real`.
+    assert(!is_int("9007199254740992.0"))
+    assert(!is_int("1.0"))
+    assert_eq(shown("1.0"), "1")
+
+@test("a JSON number with a fraction is the nearest real")
+json_fractions()
+    assert_eq(shown("0.10"), "0.1")
+    assert_eq(shown("2.50"), "2.5")
+    assert_eq(shown("-0.0"), "0")
+    assert_eq(shown("1.5e-2"), "0.015")
+    assert_eq(shown("1e-400"), "0")
+    assert_eq(shown("0.1234567890123456789"), "0.12345678901234568")
+    assert_eq(shown("9007199254740993.5"), "9007199254740994")
+    assert(!is_int("9007199254740993.5"))
+
+@test("a JSON number past 64 bits is the nearest real, and past every real an infinity")
+json_past_long()
+    assert(!is_int("9223372036854775808"))
+    assert(!is_int("9223372036854775808.0"))
+    assert_eq(shown("9223372036854775808"), "9223372036854776000")
+    assert_eq(shown("-9223372036854775809"), "-9223372036854776000")
+    assert_eq(shown("9223372036854775808.0"), "9223372036854776000")
+    assert_eq(shown("123456789012345678901234567890"), "123456789012345680000000000000")
+    assert_eq(shown("100000000000000000000000000000.5"), "100000000000000000000000000000")
+    assert_eq(shown("1e400"), "inf")
+    assert_eq(shown("-1e400"), "-inf")
+    assert_eq(shown("1" + "0".repeat(400) + ".5"), "inf")
+
+@test("a hand-built Big that is no number stays its text")
+json_big_text()
+    assert(from_json(sh.sysl.json.Json.Big("12x")) == Str("12x"))
+
 @test("a host builds a value with put and push, and put replaces in place")
 building_values()
     val page = new_obj()
