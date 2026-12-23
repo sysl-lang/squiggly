@@ -6,6 +6,7 @@ import sysl.text.{Ascii, Search, str_builder, to_lower}
 import sysl.time.{DateTime, Offset, Weekday, at_offset, day_of, day_of_year, hour_of, minute_of,
                   month_name, month_of, offset_text, parse_date, parse_datetime, parse_offset,
                   parse_timestamp, second_of, us_of, weekday, weekday_name, year_of, Time}
+import sysl.unicode.{Category, Form, category, normalize}
 
 // The three formatters that are more than a line: `printf`, dates, and slugs.
 
@@ -281,54 +282,98 @@ private fraction(us: long, n: usize) -> string
 
 // -- slugs -----------------------------------------------------------------------------------------
 
-/** Text made into a URL path segment: lower case, the common Latin accents folded to their
- * letters (`é` to `e`, `ß` to `ss`), every run of anything else turned into one `-`, and no `-` at
- * either end. Text with nothing left is `-`, so the result is always a usable segment.
+/** Text in any script made into a URL path segment: its letters and digits in lower case, every run
+ * of anything else turned into one `-`, and no `-` at either end. Text with nothing left is `-`, so
+ * the result is always a usable segment.
  *
  *     slugify("Hello, World!") == "hello-world"
  *     slugify("Café au lait")  == "cafe-au-lait"
+ *     slugify("Привет мир")    == "привет-мир"
+ *
+ * A letter is Unicode's General_Category L (`Lu`, `Ll`, `Lt`, `Lm`, `Lo`) or `Nl`, the letter-like
+ * numbers such as `〇`; a digit is `Nd`, in any script. A Latin letter loses its accents (`é` is
+ * `e`, `ế` is `e`), and `ß æ œ þ ð ø ł đ ħ ŧ ı` are written in ASCII. A combining mark (`Mn`, `Mc`)
+ * stays after a letter or digit of any other script and is dropped everywhere else. The result is in
+ * NFC, so composed and decomposed spellings of a text have one slug.
+ *
+ * Variation selectors and the Arabic tatweel are dropped without splitting a word, as are the zero
+ * width joiner and non-joiner inside a word of a script other than Latin.
  */
 slugify(s: string) -> string
     var b = str_builder()
     var dash = false
     var any = false
 
-    for ch in to_lower(s).chars
-        val folded = fold(ch)
+    // Whether a mark or a joiner here belongs to a letter or digit that keeps its marks.
+    var marked = false
 
-        for x in folded.bytes
-            if x.is_lower() || x.is_digit() then
+    // Lowercased first: some letters have a precomposed form in lower case only.
+    for ch in normalize(Form.Nfc, to_lower(s)).chars
+        category(ch) match
+            Category.Lu | Category.Ll | Category.Lt | Category.Lm | Category.Lo | Category.Nl | Category.Nd ->
+                if ch == '\u{640}' then continue
+
                 if dash && any then b.push("-")
 
-                b.push_char(char(u32(x)))
+                val base = base_of(ch)
+
+                if is_latin(base) then
+                    b.push(fold_latin(base))
+                    marked = false
+                else
+                    b.push_char(ch)
+                    marked = true
+
                 dash = false
                 any = true
-            else
-                dash = true
+
+            Category.Mn | Category.Mc ->
+                if marked && !is_variation_selector(ch) then b.push_char(ch)
+
+            Category.Me -> ()
+
+            _ ->
+                if !(marked && (ch == '\u{200c}' || ch == '\u{200d}')) then
+                    dash = true
+                    marked = false
 
     val out = b.finish()
 
     if out.len == 0 then "-" else out
+end slugify
 
-// The letters a Latin accented letter is written as in a URL; anything else as itself.
-private fold(ch: char) -> string
-    val c = u32(ch)
+// The letter a character is without its accents: the first of its canonical decomposition.
+private base_of(c: char) -> char =
+    if u32(c) < 0xc0 then c else normalize(Form.Nfd, c.to_string()).chars.peek().unwrap()
 
-    if c < 0xc0 then return ch.to_string()
+// Whether a letter or digit is of the Latin script, by the blocks that hold Latin letters. ASCII
+// digits count as Latin, so a keycap's marks leave the digit alone.
+private is_latin(c: char) -> bool
+    val v = u32(c)
 
-    val pairs: []const string = [
-        "àa", "áa", "âa", "ãa", "äa", "åa", "āa", "ăa", "ąa", "çc", "ćc", "čc", "ďd", "èe", "ée", "êe",
-        "ëe", "ēe", "ėe", "ęe", "ěe", "ğg", "ìi", "íi", "îi", "ïi", "īi", "įi", "ıi", "łl", "ľl", "ñn",
-        "ńn", "ňn", "òo", "óo", "ôo", "õo", "öo", "øo", "ōo", "őo", "ŕr", "řr", "śs", "šs", "şs", "ťt",
-        "ţt", "ùu", "úu", "ûu", "üu", "ūu", "ůu", "űu", "ýy", "ÿy", "źz", "żz", "žz", "ßss", "æae",
-        "œoe", "ðd", "þth"]
+    (v < 0x2b0 || (v >= 0x1d00 && v <= 0x1dbf) || (v >= 0x1e00 && v <= 0x1eff) || (v >= 0x2c60 && v <= 0x2c7f) ||
+        (v >= 0xa720 && v <= 0xa7ff) || (v >= 0xab30 && v <= 0xab6f) || (v >= 0xfb00 && v <= 0xfb06) ||
+        (v >= 0xff21 && v <= 0xff5a))
+end is_latin
 
-    for p in pairs
-        val first = p.chars.peek().unwrap()
+// The ASCII a Latin letter with no decomposition is written as in a URL; any other as itself.
+private fold_latin(c: char) -> string = c match
+    'ß' -> "ss"
+    'æ' -> "ae"
+    'œ' -> "oe"
+    'þ' -> "th"
+    'ð' | 'đ' -> "d"
+    'ø' -> "o"
+    'ł' -> "l"
+    'ħ' -> "h"
+    'ŧ' -> "t"
+    'ı' -> "i"
+    _ -> c.to_string()
 
-        if first == ch then return p[first.to_string().len..<p.len]
+private is_variation_selector(c: char) -> bool
+    val v = u32(c)
 
-    ch.to_string()
+    (v >= 0xfe00 && v <= 0xfe0f) || (v >= 0xe0100 && v <= 0xe01ef) || (v >= 0x180b && v <= 0x180f)
 
 /** Text made into a URL segment the way Hugo's `urlize` does: trimmed, each space a `-` (but never
  * two in a row), and anything that is neither a letter nor a digit dropped. Case is kept. Empty

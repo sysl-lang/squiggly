@@ -6,7 +6,7 @@ language juicer's themes are written in — Go templates and Liquid in spirit �
 
 ```
 dependencies {
-  squiggly { git = "github.com/sysl-lang/squiggly", version = "0.3.0" }
+  squiggly { git = "github.com/sysl-lang/squiggly", version = "0.3.1" }
 }
 ```
 
@@ -152,6 +152,44 @@ cannot be checked by comparing builds, so a host that wants them defines them. `
 `emojify` and `fileExists` belong to the host's Markdown renderer, emoji table and filesystem; this
 package opens nothing and reads no clock, and `requires` only `heap`.
 
+## Slugs
+
+`slugify` makes one URL path segment, which is also usable as a file name, from text in any script:
+
+| text | slug |
+|---|---|
+| `Hello, World!` | `hello-world` |
+| `Café au lait` | `cafe-au-lait` |
+| `Привет мир` | `привет-мир` |
+| `Ελλάδα` | `ελλάδα` |
+| `हिन्दी भाषा` | `हिन्दी-भाषा` |
+| `I ❤️ sysl 🚀` | `i-sysl` |
+
+- **A letter** is Unicode's General_Category L (`Lu`, `Ll`, `Lt`, `Lm`, `Lo`) or `Nl`, the letter-like
+  numbers such as `〇` and `Ⅷ`. **A digit** is `Nd`, in any script, so `²` and `½` are not. Both are
+  put in lower case. Everything else, emoji included, breaks the slug with one `-`.
+- **A Latin letter loses its accents**, `é` and `ế` to `e`, and `ß æ œ þ ð ø ł đ ħ ŧ ı` are written
+  `ss ae oe th d o l d h t i`. A Latin letter with no accent to lose and none of those spellings, such
+  as `ŋ` or `ɛ`, stays.
+- **A combining mark stays in every other script** (Devanagari vowel signs, Thai tones, Arabic and
+  Hebrew points), so pointed and unpointed spellings have different slugs. Other scripts keep their
+  accents too: `ά`, `й`.
+- The slug is in NFC: composed and decomposed spellings of a text give the same one.
+- Variation selectors and the Arabic tatweel are dropped without breaking a word, as are the zero
+  width joiner and non-joiner inside a word of another script than Latin.
+- Right-to-left text stays in the order it is stored in.
+- Different texts can share a slug (`C++` and `C`), and text with no letter or digit is `-`. A host that
+  needs unique addresses checks for that. A slug is not shortened, and a file system limits the length
+  of a name, usually to 255 bytes; most letters outside ASCII take two or three.
+
+**Encoding.** A slug holds no space and no character that means something in HTML, in a URL or in a
+path, so a template can put it in an `href` as it is: a browser percent-encodes the other scripts
+itself. Where an ASCII-only URI is required, such as a sitemap, a feed or an HTTP header, pipe it
+through `urlEncode`, which turns `привет-мир` into `%D0%BF…-%D0%BC%D0%B8%D1%80`. Name the file with
+the slug itself, not the encoded form, because a server decodes the request before it looks the file
+up. **Do not pass a slug through `urlize`**: `urlize` drops hyphens, so `привет-мир` becomes
+`приветмир`.
+
 ## Improvements over Scala squiggly
 
 1. **Application binds tighter than operators, and an argument is one operand.** Scala read `x - 1`
@@ -228,7 +266,7 @@ wants it.
 
 ## Tests
 
-`sysl test .` — 174 tests: every Scala squiggly test ported (with the changed expectations above
+`sysl test .` — 190 tests: every Scala squiggly test ported (with the changed expectations above
 named where they are), the parse and render errors with their places, every builtin's answer and
-refusal, the conversions, and the corpus. The suite passes under
+refusal, the conversions, slugs in several scripts, and the corpus. The suite passes under
 `SYSL_EXTRA_CFLAGS="-fsanitize=address -g"`; the package is pure sysl, so all of it is instrumented.

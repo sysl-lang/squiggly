@@ -1,0 +1,95 @@
+module sh.sysl.squiggly
+@tests
+
+import sysl.text.to_upper
+
+// `slugify` over text in many scripts. Text whose code points matter -- decomposed accents, joiners,
+// selectors -- is written with escapes, so an editor cannot recompose it.
+
+private slugs(cases: []const (string, string))
+    for (text, want) in cases do assert_eq(slugify(text), want)
+
+@test("slugify keeps Latin slugs as they were")
+slugify_latin()
+    slugs([("Hello, World!", "hello-world"), ("Café au lait", "cafe-au-lait"), ("Naïve approach", "naive-approach"),
+        ("Über cool", "uber-cool"), ("ßeta", "sseta"), ("Straße Œuvre", "strasse-oeuvre"), ("ẞ", "ss"),
+        ("  --foo  bar--  ", "foo-bar"), ("___", "-"), ("", "-"), ("C++", "c"), ("Phase 1.4", "phase-1-4"),
+        ("  Trailing!  ", "trailing"), ("İstanbul", "istanbul"), ("co\u{ad}op", "co-op"), ("a\u{200d}b", "a-b")])
+
+@test("slugify folds every accented letter it folded before")
+slugify_old_folds()
+    // Each letter of the table version 0.3.0 had, in both cases, between two letters so a break shows.
+    val folds: []const (string, string) = [
+        ("à", "a"), ("á", "a"), ("â", "a"), ("ã", "a"), ("ä", "a"), ("å", "a"), ("ā", "a"), ("ă", "a"),
+    ("ą", "a"), ("ç", "c"), ("ć", "c"), ("č", "c"), ("ď", "d"), ("è", "e"), ("é", "e"), ("ê", "e"),
+    ("ë", "e"), ("ē", "e"), ("ė", "e"), ("ę", "e"), ("ě", "e"), ("ğ", "g"), ("ì", "i"), ("í", "i"),
+    ("î", "i"), ("ï", "i"), ("ī", "i"), ("į", "i"), ("ı", "i"), ("ł", "l"), ("ľ", "l"), ("ñ", "n"),
+    ("ń", "n"), ("ň", "n"), ("ò", "o"), ("ó", "o"), ("ô", "o"), ("õ", "o"), ("ö", "o"), ("ø", "o"),
+    ("ō", "o"), ("ő", "o"), ("ŕ", "r"), ("ř", "r"), ("ś", "s"), ("š", "s"), ("ş", "s"), ("ť", "t"),
+    ("ţ", "t"), ("ù", "u"), ("ú", "u"), ("û", "u"), ("ü", "u"), ("ū", "u"), ("ů", "u"), ("ű", "u"),
+    ("ý", "y"), ("ÿ", "y"), ("ź", "z"), ("ż", "z"), ("ž", "z"), ("ß", "ss"), ("æ", "ae"), ("œ", "oe"),
+    ("ð", "d"), ("þ", "th")]
+
+    for (c, want) in folds do
+        assert_eq(slugify(s"x${c}x"), s"x${want}x")
+        assert_eq(slugify(s"x${to_upper(c)}x"), s"x${want}x")
+
+@test("slugify folds Latin letters outside the old list")
+slugify_more_latin()
+    slugs([("Tiếng Việt", "tieng-viet"), ("Đà Nẵng", "da-nang"), ("Știință și țară", "stiinta-si-tara"),
+        ("Ħaġar Ŧ", "hagar-t"), ("ǿ ǣ", "o-ae"), ("Ŋaŋ ɛwɔ", "ŋaŋ-ɛwɔ")])
+
+@test("slugify gives decomposed accents the slug of composed ones")
+slugify_decomposed()
+    slugs([("Cafe\u{301} au lait", "cafe-au-lait"), ("E\u{301}te\u{301}", "ete"), ("Tie\u{302}\u{301}ng", "tieng"),
+        ("Tie\u{301}\u{302}ng", "tieng"), ("q\u{303}a", "qa"), ("J\u{30c}", "j"), ("I\u{307}", "i")])
+    assert_eq(slugify("\u{438}\u{306}од"), slugify("йод"))
+    assert_eq(slugify("\u{438}\u{306}од"), "йод")
+    assert_eq(slugify("Ελλα\u{301}δα"), "ελλάδα")
+    assert_eq(slugify("か\u{3099}"), "が")
+    assert_eq(slugify("\u{1112}\u{1161}\u{11ab}"), "한")
+
+@test("slugify keeps the letters of every script")
+slugify_scripts()
+    slugs([("Ελλάδα", "ελλάδα"), ("Привет мир", "привет-мир"), ("日本語", "日本語"), ("ラーメン・二〇二四年", "ラーメン-二〇二四年"),
+        ("人々", "人々"), ("Հայաստան", "հայաստան"), ("ᲥᲐᲠᲗᲣᲚᲘ", "ქართული"), ("한국어 배우기", "한국어-배우기"),
+        ("አማርኛ", "አማርኛ")])
+
+@test("slugify keeps the marks a script needs")
+slugify_marks()
+    slugs([("हिन्दी भाषा", "हिन्दी-भाषा"), ("ภาษาไทย ที่นี่", "ภาษาไทย-ที่นี่"), ("বাংলা", "বাংলা"), ("தமிழ்", "தமிழ்"),
+        ("й ё", "й-ё"), ("мо\u{301}ре", "мо\u{301}ре")])
+
+@test("slugify keeps right-to-left text in its stored order")
+slugify_rtl()
+    slugs([("שלום עולם", "שלום-עולם"), ("שָׁלוֹם", "ש\u{5b8}\u{5c1}לו\u{5b9}ם"), ("مرحبا بالعالم", "مرحبا-بالعالم"),
+        ("كتـــاب", "كتاب"), ("\u{200f}שלום\u{200f}", "שלום"), ("مقالات 2024", "مقالات-2024")])
+
+@test("slugify drops joiners and selectors without splitting a word")
+slugify_joiners()
+    slugs([("می\u{200c}خواهم", "میخواهم"), ("ශ\u{dca}\u{200d}රී", "ශ\u{dca}රී"), ("葛\u{e0100}城", "葛城"),
+        ("日\u{200d} 本", "日-本")])
+
+@test("slugify keeps the digits of every script, and no other number")
+slugify_digits()
+    slugs([("२०२४", "२०२४"), ("٤٢", "٤٢"), ("x² ½", "x"), ("Henry Ⅷ", "henry-ⅷ")])
+
+@test("slugify turns emoji and symbols into one break")
+slugify_emoji()
+    slugs([("I ❤\u{fe0f} sysl 🚀", "i-sysl"), ("🚀🎉", "-"), ("👩\u{200d}💻 code", "code"), ("a👍\u{1f3fd}b", "a-b"),
+        ("1\u{fe0f}\u{20e3} up", "1-up"), ("\u{301}\u{93f}", "-"), ("мир 🌍 peace", "мир-peace")])
+
+@test("slugify takes mixed text")
+slugify_mixed()
+    slugs([("Élan и Ελλάδα: 日本 (v2.0)", "elan-и-ελλάδα-日本-v2-0"), ("sysl/Привет?x=1&y=#z", "sysl-привет-x-1-y-z")])
+
+@test("slugify of a slug is itself")
+slugify_idempotent()
+    for t in ["Café au lait", "Привет мир", "हिन्दी भाषा", "می\u{200c}خواهم", "ᲥᲐᲠᲗᲣᲚᲘ Ⅷ", "🚀"] do
+        assert_eq(slugify(slugify(t)), slugify(t))
+
+@test("a slug survives urlEncode, and urlize drops its hyphens")
+slugify_in_urls()
+    assert_eq(run(Null, "{{ slugify 'Привет мир' | urlEncode }}"), "%D0%BF%D1%80%D0%B8%D0%B2%D0%B5%D1%82-%D0%BC%D0%B8%D1%80")
+    assert_eq(run(Null, "{{ slugify 'Привет мир' | urlEncode | urlDecode }}"), "привет-мир")
+    assert_eq(run(Null, "{{ slugify 'Привет мир' | urlize }}"), "приветмир")
