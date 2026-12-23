@@ -15,6 +15,26 @@ toml_converts()
     assert_eq(run(v, "{{ .title }} {{ .count + 1 }} {{ .ratio }} {{ .draft }} {{ .tags }} {{ for k, x <- .params }}{{ k }}{{ x }}{{ end }}"),
         "Hi 4 0.5 false [a, b] z1a2")
 
+private toml_node(text: string) -> Value = from_toml(sh.sysl.toml.parse_located(source_of("front.toml", text)).unwrap())
+
+@test("a located TOML number prints as it was written, wherever it is, and is still a number")
+toml_number_text()
+    val v = toml_node("version = 1.10\nhex = 0x1F\nxs = [1.50, +1_000]\nin = { v = 2.0 }\na.b = 3.00\n[[t]]\nn = 1e3\n")
+
+    assert_eq(run(v, "{{ .version }} {{ .hex }} {{ .xs }} {{ .in.v }} {{ .a.b }} {{ for t <- .t }}{{ t.n }}{{ end }}"),
+        "1.10 0x1F [1.50, +1_000] 2.0 3.00 1e3")
+    assert_eq(run(v, "{{ .version + 1 }} {{ .hex + 1 }} {{ .version = 1.1 }}"), "2.1 32 true")
+
+@test("a TOML value without its place prints a number's value")
+toml_value_has_no_text() = assert_eq(run(toml_value("version = 1.10\n"), "{{ .version }}"), "1.1")
+
+@test("a located TOML document converts as its value does, apart from numbers")
+toml_node_as_value()
+    val text = "title = \"Hi\"\ndraft = false\ntags = [\"a\", \"b\"]\nnone = []\nd = 2024-03-12\nt = 2024-03-12T09:30:00-07:00\n[params]\nz = 1\na = 2\n[empty]\n"
+    val page = "{{ .title }}|{{ .draft }}|{{ .tags }}|{{ .none }}|{{ .d }}|{{ .t }}|{{ for k, x <- .params }}{{ k }}{{ x }}{{ end }}|{{ .empty }}"
+
+    assert_eq(run(toml_node(text), page), run(toml_value(text), page))
+
 @test("TOML dates become ISO 8601 text, which format reads")
 toml_dates()
     val v = toml_value("a = 2024-03-12\nb = 2024-03-12T09:30:00\nc = 2024-03-12T09:30:00-07:00\nd = 09:30:00\ne = 2024-03-12T09:30:00.5Z\n")

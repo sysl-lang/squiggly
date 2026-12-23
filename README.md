@@ -104,7 +104,8 @@ enum Value
 - **A JSON whole number that fits 64 bits keeps every digit**, `9007199254740993.0` included. Any
   other number with a fraction, and any whole number past 64 bits, is the nearest real, with its
   digits as its text. `json` writes an exponent out, so `1.50e-2` prints `0.0150` and `1e3` prints
-  `1000`. **`from_toml` gives no text**: a `toml.Value` does not hold one.
+  `1000`. **`from_toml` keeps a
+  number's text when it is given `parse_located`'s `toml.Node`**; a `toml.Value` does not hold one.
 
 ## The engine
 

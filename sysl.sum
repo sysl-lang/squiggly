@@ -8,3 +8,4 @@ github.com/sysl-lang/parsing v0.15.6 sha256:0ddb872299597d3744be8013595a48c32cca
 github.com/sysl-lang/regex v0.2.0 sha256:31ba94f7c08ead2643b04554735296b3a201777759764a60c76a374d310c7625
 github.com/sysl-lang/toml v0.1.5 sha256:5d618ec1c07ca104a8e5b4b7f90b25a1c413c3be836767c46a3065ebc9f527c1
 github.com/sysl-lang/toml v0.1.6 sha256:595e3811bb96904c8f3496a14c4afc175cea6e28810dfb983bb6df6f49ba0728
+github.com/sysl-lang/toml v0.3.0 sha256:0a7b7910fb7b2b17c06e11bca72fb74c871d0df03b7a2bb32101006ef2fd027a

@@ -28,7 +28,7 @@ package {
 // each of the other two asks for -- and `json` brings `regex` with it for its path language.
 dependencies {
   parsing { git = "github.com/sysl-lang/parsing", version = "0.15.6" }
-  toml    { git = "github.com/sysl-lang/toml",    version = "0.1.6" }
+  toml    { git = "github.com/sysl-lang/toml",    version = "0.3.0" }
   json    { git = "github.com/sysl-lang/json",    version = "0.5.0" }
 }
 

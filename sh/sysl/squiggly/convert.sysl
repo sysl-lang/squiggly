@@ -20,7 +20,7 @@ import sysl.time.{Date, Time, date_text, hour_of, minute_of, offset_text, second
  * correctly as text, and what prints sensibly where a template writes one out as it is.
  *
  * A `toml.Value` holds a number and not how it was written, so a number here has no text of its own:
- * `1.10` prints `1.1`.
+ * `1.10` prints `1.1`. The `toml.Node` that `parse_located` gives has it.
  */
 from_toml(v: toml.Value) -> Value
     v match
@@ -44,6 +44,28 @@ from_toml(v: toml.Value) -> Value
             for e in entries do out.push(Entry(e.key, from_toml(e.value)))
 
             Obj(out)
+end from_toml
+
+/** A located TOML value as a template value: the same, with each number keeping the text it was
+ * written as, so that `version = 1.10` prints `1.10`.
+ */
+from_toml(n: toml.Node) -> Value
+    n.value match
+        toml.Int(i) -> Int(i, n.text)
+        toml.Float(x) -> Real(x, n.text)
+        toml.Arr(_) ->
+            val out: Buf[Value] = buf()
+
+            for x in n.items do out.push(from_toml(x))
+
+            List(out)
+        toml.Table(_) ->
+            val out: Buf[Entry] = buf()
+
+            for f in n.fields do out.push(Entry(f.key, from_toml(f.node)))
+
+            Obj(out)
+        v -> from_toml(v)
 end from_toml
 
 // The largest magnitude up to which a `real` holds every whole number.
