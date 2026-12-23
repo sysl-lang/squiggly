@@ -65,6 +65,7 @@ replacing()
 @test("urlize and slugify")
 url_segments()
     check([("urlize 'Hello, World!'", "Hello-World"), ("urlize ''", "-"), ("urlize '  a   b  '", "a-b"),
+        ("urlize 'a-b'", "a-b"), ("urlize 'a - b'", "a-b"), ("urlize 'snake_case'", "snake_case"), ("urlize '-'", "-"),
         ("slugify 'Hello, World!'", "hello-world"), ("slugify 'Café au lait'", "cafe-au-lait"),
         ("slugify 'C++'", "c"), ("slugify '___'", "-"), ("slugify 'Straße Œuvre'", "strasse-oeuvre"),
         ("slugify '  Trailing!  '", "trailing")])

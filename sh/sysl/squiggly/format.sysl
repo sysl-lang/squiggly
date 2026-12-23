@@ -375,9 +375,9 @@ private is_variation_selector(c: char) -> bool
 
     (v >= 0xfe00 && v <= 0xfe0f) || (v >= 0xe0100 && v <= 0xe01ef) || (v >= 0x180b && v <= 0x180f)
 
-/** Text made into a URL segment the way Hugo's `urlize` does: trimmed, each space a `-` (but never
- * two in a row), and anything that is neither a letter nor a digit dropped. Case is kept. Empty
- * text is `-`.
+/** Text made into a URL segment much as Hugo's `urlize` does: trimmed, each run of spaces and
+ * hyphens one `-`, `_` kept, and anything else that is neither a letter nor a digit dropped. Case is
+ * kept, and so is a slug. Empty text is `-`.
  */
 urlize(s: string) -> string
     val t = s.trim()
@@ -390,11 +390,11 @@ urlize(s: string) -> string
     for ch in t.chars
         val c = u32(ch)
 
-        if ch == ' ' then
+        if ch == ' ' || ch == '-' then
             if !last_dash then
                 b.push("-")
                 last_dash = true
-        elif c >= 128 || (c < 128 && u8(c).is_alnum()) then
+        elif c >= 128 || ch == '_' || u8(c).is_alnum() then
             b.push_char(ch)
             last_dash = false
 

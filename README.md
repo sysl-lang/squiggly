@@ -187,8 +187,7 @@ path, so a template can put it in an `href` as it is: a browser percent-encodes 
 itself. Where an ASCII-only URI is required, such as a sitemap, a feed or an HTTP header, pipe it
 through `urlEncode`, which turns `привет-мир` into `%D0%BF…-%D0%BC%D0%B8%D1%80`. Name the file with
 the slug itself, not the encoded form, because a server decodes the request before it looks the file
-up. **Do not pass a slug through `urlize`**: `urlize` drops hyphens, so `привет-мир` becomes
-`приветмир`.
+up. `urlize` leaves a slug as it is.
 
 ## Improvements over Scala squiggly
 

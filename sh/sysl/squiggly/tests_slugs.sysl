@@ -88,8 +88,8 @@ slugify_idempotent()
     for t in ["Café au lait", "Привет мир", "हिन्दी भाषा", "می\u{200c}خواهم", "ᲥᲐᲠᲗᲣᲚᲘ Ⅷ", "🚀"] do
         assert_eq(slugify(slugify(t)), slugify(t))
 
-@test("a slug survives urlEncode, and urlize drops its hyphens")
+@test("a slug survives urlEncode, and urlize leaves it as it is")
 slugify_in_urls()
     assert_eq(run(Null, "{{ slugify 'Привет мир' | urlEncode }}"), "%D0%BF%D1%80%D0%B8%D0%B2%D0%B5%D1%82-%D0%BC%D0%B8%D1%80")
     assert_eq(run(Null, "{{ slugify 'Привет мир' | urlEncode | urlDecode }}"), "привет-мир")
-    assert_eq(run(Null, "{{ slugify 'Привет мир' | urlize }}"), "приветмир")
+    assert_eq(run(Null, "{{ slugify 'Привет мир' | urlize }}"), "привет-мир")
