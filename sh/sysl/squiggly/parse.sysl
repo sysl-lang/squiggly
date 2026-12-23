@@ -521,8 +521,8 @@ private additive(p: *P) -> Result[Expr, Diagnostic]
 end additive
 
 private negate_lit(v: Value) -> Value = v match
-    Int(n) -> Int(-n)
-    Real(x) -> Real(-x)
+    Int(n, _) -> Int(-n)
+    Real(x, _) -> Real(-x)
     _ -> v
 
 private multiplicative(p: *P) -> Result[Expr, Diagnostic]

@@ -6,7 +6,7 @@ language juicer's themes are written in — Go templates and Liquid in spirit �
 
 ```
 dependencies {
-  squiggly { git = "github.com/sysl-lang/squiggly", version = "0.2.0" }
+  squiggly { git = "github.com/sysl-lang/squiggly", version = "0.3.0" }
 }
 ```
 
@@ -68,8 +68,8 @@ is a negative argument — `take -1 .xs` — while `n - 1` and `n-1` subtract.
 enum Value
     Null
     Bool(b: bool)
-    Int(n: long)
-    Real(x: real)
+    Int(n: long, text: Option[string] = None)
+    Real(x: real, text: Option[string] = None)
     Str(s: string)
     List(items: Buf[Value])
     Obj(entries: Buf[Entry])      // a map that keeps the order it was built in
@@ -81,13 +81,30 @@ enum Value
 - **Two numbers.** Integers stay integers while they can — `6 / 2` is `3`, `7 / 2` is `3.5` — and an
   integer that would overflow continues as a real. `3 = 3.0`. A real prints in its shortest form that
   reads back the same.
+- **A number may carry the text it was written as, and prints as that.** A page's `version: 1.10` is
+  `Real(1.1, Some("1.10"))` and prints `1.10`; an integer past 64 bits is held as the nearest real and
+  prints every digit. `Int(3)` has no text and prints `3`. In a pattern both fields are named:
+  `Int(n, _)`.
+  - It is still a number: `=`, `<`, `sort`, `distinct`, `match` and `if` look at the value alone, so
+    `1.10 = 1.1`. Two integers past 64 bits that round to the same real are therefore equal.
+  - The text goes where the value goes: a variable, a list, a map, a loop, a partial, an argument, and
+    out of `max`, `min`, `head`, `sort` and the other functions that choose among values.
+  - A computed number has none: `1.10 + 0`, `-x`, `sum`, `abs`, `ceil`, `floor`, `round`, `int`,
+    `float` and `number` all answer a plain number, so `int .x` prints a document's `0x1F` as `31`.
+  - `toString`, `++`, `join`, `querify`, `jsonStr` and `printf '%s'` use the text; `printf`'s number
+    conversions use the value.
+  - `jsonify` writes the text where it is a JSON number (`1.10`) and the value where it is not (`007`,
+    `0x1F`, `+1`, `1_000`), so its output is always JSON.
+  - A number written in a template, `{{ 1.10 }}`, is its value and prints `1.1`.
 - **False** are `null`, `false`, `0`, `""`, `[]` and `{}`.
 - **A map keeps its order**, so `for k, v <- .params` follows the front matter.
 - `from_toml` and `from_json` convert those packages' values; TOML's dates become ISO 8601 text, which
   `format` and `unix` read. `new_obj().put(k, v)`, `new_list().push(v)`, `list_of`, `strings_of` build
   one by hand.
 - **A JSON whole number that fits 64 bits keeps every digit**, `9007199254740993.0` included. Any
-  other number with a fraction, and any whole number past 64 bits, is the nearest real.
+  other number with a fraction, and any whole number past 64 bits, is the nearest real, with its
+  digits as its text. `json` writes an exponent out, so `1.50e-2` prints `0.0150` and `1e3` prints
+  `1000`. **`from_toml` gives no text**: a `toml.Value` does not hold one.
 
 ## The engine
 
@@ -210,7 +227,7 @@ wants it.
 
 ## Tests
 
-`sysl test .` — 159 tests: every Scala squiggly test ported (with the changed expectations above
+`sysl test .` — 174 tests: every Scala squiggly test ported (with the changed expectations above
 named where they are), the parse and render errors with their places, every builtin's answer and
 refusal, the conversions, and the corpus. The suite passes under
 `SYSL_EXTRA_CFLAGS="-fsanitize=address -g"`; the package is pure sysl, so all of it is instrumented.

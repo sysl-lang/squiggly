@@ -348,8 +348,8 @@ private[squiggly] eval(c: *Ctx, e: Expr) -> Result[Value, TemplateError]
 
             Ok(m)
         Neg(at, x) -> eval(c, *x)? match
-            Int(n) -> if n == -9223372036854775807 - 1 then Ok(Real(-real(n))) else Ok(Int(-n))
-            Real(r) -> Ok(Real(-r))
+            Int(n, _) -> if n == -9223372036854775807 - 1 then Ok(Real(-real(n))) else Ok(Int(-n))
+            Real(r, _) -> Ok(Real(-r))
             v -> Err(oops(c, at, s"`-` needs a number, and this is ${v.kind()}"))
         Not(_, x) -> Ok(Bool(!eval(c, *x)?.truthy()))
         Bin(at, op, l, r) -> op match
@@ -503,7 +503,7 @@ private index(c: *Ctx, v: Value, i: Value, at: Span) -> Result[Value, TemplateEr
 
 private position(c: *Ctx, i: Value, len: usize, at: Span) -> Result[usize, TemplateError]
     val n = i match
-        Int(n) -> n
+        Int(n, _) -> n
         _ -> return Err(oops(c, at, s"an index is a whole number, and this is ${i.kind()}"))
 
     val k = if n < 0 then long(len) + n else n
@@ -514,20 +514,22 @@ private position(c: *Ctx, i: Value, len: usize, at: Span) -> Result[usize, Templ
 
 // -- arithmetic ------------------------------------------------------------------------------------
 
-/** A binary operator applied to two values, or why it cannot be. */
+/** A binary operator applied to two values, or why it cannot be. A number it answers has no written
+ * text, even where it equals an operand; `++` joins a number to a string by the text it prints as.
+ */
 private[squiggly] arith(op: Op, l: Value, r: Value) -> Result[Value, string]
     if op == Concat then return concat(l, r)
 
     val name = op_text(op)
 
     l match
-        Int(a) -> r match
-            Int(b) -> int_op(op, a, b)
-            Real(y) -> real_op(op, real(a), y)
+        Int(a, _) -> r match
+            Int(b, _) -> int_op(op, a, b)
+            Real(y, _) -> real_op(op, real(a), y)
             _ -> Err(operand(name, r))
-        Real(x) -> r match
-            Int(b) -> real_op(op, x, real(b))
-            Real(y) -> real_op(op, x, y)
+        Real(x, _) -> r match
+            Int(b, _) -> real_op(op, x, real(b))
+            Real(y, _) -> real_op(op, x, y)
             _ -> Err(operand(name, r))
         _ -> Err(operand(name, l))
 
@@ -638,12 +640,12 @@ private[squiggly] ordering(l: Value, r: Value) -> Result[int, string]
 
     // An integer is compared as an integer, which a conversion to real would round past 2^53.
     l match
-        Int(a) -> r match
-            Int(b) -> return Ok(if a < b then -1 elif a == b then 0 else 1)
-            Real(y) -> return Ok(int_vs_real(a, y))
+        Int(a, _) -> r match
+            Int(b, _) -> return Ok(if a < b then -1 elif a == b then 0 else 1)
+            Real(y, _) -> return Ok(int_vs_real(a, y))
             _ -> ()
-        Real(x) -> r match
-            Int(b) -> return Ok(-int_vs_real(b, x))
+        Real(x, _) -> r match
+            Int(b, _) -> return Ok(-int_vs_real(b, x))
             _ -> ()
         _ -> ()
 
@@ -670,6 +672,6 @@ private[squiggly] int_vs_real(n: long, x: real) -> int
     else 0
 
 private[squiggly] as_real(v: Value) -> Option[real] = v match
-    Int(n) -> Some(real(n))
-    Real(x) -> Some(x)
+    Int(n, _) -> Some(real(n))
+    Real(x, _) -> Some(x)
     _ -> None

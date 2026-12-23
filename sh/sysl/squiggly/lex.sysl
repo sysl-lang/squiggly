@@ -231,8 +231,8 @@ private number(src: Source, s: *Scanner) -> Result[Value, Diagnostic]
         Err(e) -> Err(lit_error(src, e, "number"))
 
 private negate(v: Value) -> Value = v match
-    Int(n) -> Int(-n)
-    Real(x) -> Real(-x)
+    Int(n, _) -> Int(-n)
+    Real(x, _) -> Real(-x)
     _ -> v
 
 private lit_error(src: Source, e: LitError, what: string) -> Diagnostic =

@@ -31,6 +31,14 @@ struct Entry
  * as integers. Arithmetic stays in `Int` while it can -- `7 / 2` is `3.5` and `6 / 2` is `3` -- and
  * an integer that would overflow continues as a `Real` rather than wrapping.
  *
+ * **A number may carry the text it was written as**, and then it prints as that text: a document's
+ * `1.10` is `Real(1.1, Some("1.10"))` and prints `1.10`, and an integer past 64 bits, held as the
+ * nearest `Real`, prints every digit. The text decides nothing else. Equality, order and truth look
+ * at the number alone, so `1.10 = 1.1`, and two integers past 64 bits that round to one `real` are
+ * equal. The text goes wherever the value goes -- a variable, a list, a map, an argument -- and
+ * whatever computes a number, `1.10 + 0` included, answers one without a text. `text` is taken on
+ * trust: a host that writes one gives a text of that number. `Int(3)` is a number with none.
+ *
  * **One `Null`, where Scala squiggly had `null` and "undefined".** A missing key, a missing field of
  * a missing map and the literal `null` are the same thing to a template: false, and printed as
  * nothing. Two absences that print and test the same are one absence.
@@ -42,8 +50,8 @@ struct Entry
 enum Value
     Null
     Bool(b: bool)
-    Int(n: long)
-    Real(x: real)
+    Int(n: long, text: Option[string] = None)
+    Real(x: real, text: Option[string] = None)
     Str(s: string)
     List(items: Buf[Value])
     Obj(entries: Buf[Entry])
@@ -53,8 +61,8 @@ enum Value
     kind(self) -> string = self match
         Null -> "null"
         Bool(_) -> "a boolean"
-        Int(_) -> "a number"
-        Real(_) -> "a number"
+        Int(_, _) -> "a number"
+        Real(_, _) -> "a number"
         Str(_) -> "a string"
         List(_) -> "a list"
         Obj(_) -> "a map"
@@ -70,8 +78,8 @@ enum Value
     truthy(self) -> bool = self match
         Null -> false
         Bool(b) -> b
-        Int(n) -> n != 0
-        Real(x) -> x != 0.0
+        Int(n, _) -> n != 0
+        Real(x, _) -> x != 0.0
         Str(s) -> s.len > 0
         List(xs) -> xs.len() > 0
         Obj(es) -> es.len() > 0
@@ -151,10 +159,10 @@ strings_of(items: []const string) -> Value
 impl Eq for Value
     /** Equality as `=` in a template means it.
      *
-     * **Numbers compare by value across `Int` and `Real`**, so `3 = 3.0`; lists and maps compare
-     * element by element, and two maps are equal when they hold the same keys with equal values in
-     * any order. A lambda equals nothing, itself included, because an unevaluated expression has no
-     * value to compare.
+     * **Numbers compare by value across `Int` and `Real`**, so `3 = 3.0`, whatever text either was
+     * written as; lists and maps compare element by element, and two maps are equal when they hold
+     * the same keys with equal values in any order. A lambda equals nothing, itself included, because
+     * an unevaluated expression has no value to compare.
      */
     eq(self, rhs: Value) -> bool = self match
         Null -> rhs match
@@ -163,13 +171,13 @@ impl Eq for Value
         Bool(a) -> rhs match
             Bool(b) -> a == b
             _ -> false
-        Int(a) -> rhs match
-            Int(b) -> a == b
-            Real(y) -> int_vs_real(a, y) == 0
+        Int(a, _) -> rhs match
+            Int(b, _) -> a == b
+            Real(y, _) -> int_vs_real(a, y) == 0
             _ -> false
-        Real(x) -> rhs match
-            Int(b) -> int_vs_real(b, x) == 0
-            Real(y) -> x == y
+        Real(x, _) -> rhs match
+            Int(b, _) -> int_vs_real(b, x) == 0
+            Real(y, _) -> x == y
             _ -> false
         Str(a) -> rhs match
             Str(b) -> a == b
@@ -204,10 +212,11 @@ private maps_equal(es: Buf[Entry], fs: Buf[Entry]) -> bool
 
 /** How a value prints where a template writes `{{ … }}`.
  *
- * A string prints as itself, `null` as nothing, a number in its shortest form that reads back the
- * same (`0.75`, `3`, `1e21` as `1000000000000000000000`) and a boolean as `true` or `false`. A list
- * prints as `[a, b]` and a map as `{k: v}`, with the strings inside them unquoted: what this is for
- * is a reader looking at a page, not a parser reading it back. `jsonify` is the other question.
+ * A string prints as itself, `null` as nothing, a number as the text it was written as or, where it
+ * has none, in its shortest form that reads back the same (`0.75`, `3`, `1e21` as
+ * `1000000000000000000000`), and a boolean as `true` or `false`. A list prints as `[a, b]` and a map
+ * as `{k: v}`, with the strings inside them unquoted: what this is for is a reader looking at a page,
+ * not a parser reading it back. `jsonify` is the other question.
  */
 text_of(v: Value) -> string = v match
     Str(s) -> s
@@ -222,8 +231,10 @@ write_value(b: *StrBuilder, v: Value)
     v match
         Null -> ()
         Bool(x) -> b.push(if x then "true" else "false")
-        Int(n) -> b.push(n.to_string())
-        Real(x) -> b.push(x.to_string())
+        Int(_, Some(text)) -> b.push(text)
+        Int(n, None) -> b.push(n.to_string())
+        Real(_, Some(text)) -> b.push(text)
+        Real(x, None) -> b.push(x.to_string())
         Str(s) -> b.push(s)
         List(xs) ->
             b.push("[")

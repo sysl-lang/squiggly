@@ -1,0 +1,141 @@
+module sh.sysl.squiggly
+@tests
+
+// Numbers that carry the text a document wrote them as: what prints it, what passes it on, what
+// drops it, and that nothing but printing looks at it.
+
+// Front matter as a YAML reader hands it over: each number with its text.
+private page() -> Value
+    val d = new_obj()
+
+    d.put("version", Real(1.1, Some("1.10")))
+    d.put("same", Real(1.1))
+    d.put("oct", Int(7, Some("007")))
+    d.put("hex", Int(31, Some("0x1F")))
+    d.put("zero", Real(0.0, Some("0.00")))
+    d.put("big", Real(12345678901234567890.0, Some("12345678901234567890")))
+    d.put("xs", list_of([Real(1.1, Some("1.10")), Int(2, Some("+2")), Real(1.05, Some("1.050"))]))
+    d
+
+private shows(cases: []const (string, string))
+    for (t, want) in cases do assert_eq(run(page(), "{{ " + t + " }}"), want, t)
+
+@test("a number prints as it was written, and as itself where it was not")
+prints_as_written()
+    shows([(".version", "1.10"), (".same", "1.1"), (".oct", "007"), (".hex", "0x1F"), (".zero", "0.00"),
+        (".big", "12345678901234567890")])
+    assert_eq(text_of(Int(3)), "3")
+    assert_eq(text_of(Real(2.50)), "2.5")
+
+@test("the text goes with the value: variables, lists, maps, loops, with, partials, layouts, lambdas")
+text_is_passed_on()
+    shows([("v := .version }}{{ v", "1.10"), ("v := .version }}{{ w := v }}{{ $w", "1.10"),
+        (".xs", "[1.10, +2, 1.050]"), (".xs[0]", "1.10"), ("[.version, .oct]", "[1.10, 007]"),
+        ("{a: .version}", "{a: 1.10}"), ("{a: .version}.a", "1.10"),
+        ("for .xs }}{{ . }};{{ end", "1.10;+2;1.050;"), ("for k, v <- {a: .oct} }}{{ k }}{{ v }}{{ end", "a007"),
+        ("with .version }}{{ . }}{{ end", "1.10"), ("if true then .version else 1", "1.10"),
+        (".version or 'x'", "1.10"), ("true and .version", "1.10"), ("default 1 .version", "1.10"),
+        ("map `.` .xs", "[1.10, +2, 1.050]"), ("filter `. < 2` .xs", "[1.10, 1.050]"),
+        ("block main .version }}{{ . }}{{ end", "1.10")])
+
+    var e = engine()
+
+    e.partials(name -> Some(parse(name, if name == "back" then "{{ return . }}" else "v{{ . }}")))
+    assert_eq(e.render(parse("t", "{{ partial 'p' .version }} {{ partial 'back' .version }}").unwrap(), page()).unwrap(),
+        "v1.10 1.10")
+
+@test("a function that chooses among values answers one with its text")
+text_is_chosen()
+    shows([("max .version 1", "1.10"), ("min .oct 100", "007"), ("max .xs", "+2"), ("sort .xs", "[1.050, 1.10, +2]"),
+        ("sortBy `.` .xs", "[1.050, 1.10, +2]"), ("head .xs", "1.10"), ("last .xs", "1.050"),
+        ("reverse .xs", "[1.050, +2, 1.10]"), ("distinct [.version, .same]", "[1.10]"),
+        ("append .version []", "[1.10]"), ("values {a: .version}", "[1.10]")])
+
+@test("a function of the host's own is given the text, and may answer it")
+host_function_sees_text()
+    val e = engine()
+
+    e.define("written", 1, 1, (c, a) -> a[0] match
+        Real(_, Some(text)) -> Ok(Str(s"<$text>"))
+        v -> Ok(v))
+    assert_eq(e.render(parse("t", "{{ written .version }} {{ written .oct }}").unwrap(), page()).unwrap(), "<1.10> 007")
+
+@test("arithmetic drops the text, even where the number does not change")
+arithmetic_drops_text()
+    shows([(".version + 0", "1.1"), ("0 + .version", "1.1"), (".version * 1", "1.1"), (".version - 0", "1.1"),
+        (".oct / 1", "7"), (".oct \\ 1", "7"), (".oct mod 10", "7"), (".oct ^ 1", "7"), (".hex + 1", "32"),
+        ("-.version", "-1.1"), ("-.oct", "-7"), ("sum [.version]", "1.1"), ("abs .version", "1.1"), ("abs .oct", "7"),
+        ("ceil .oct", "7"), ("floor .oct", "7"), ("round .hex", "31"), ("floor .version", "1"), ("int .hex", "31"),
+        ("int .version", "1"), ("float .version", "1.1"), ("number .hex", "31")])
+
+@test("numbers compare, sort, match and test by value, whatever their text")
+compared_by_value()
+    shows([(".version = 1.1", "true"), (".version = .same", "true"), (".version != .same", "false"),
+        (".oct = 7", "true"), (".oct = '007'", "false"), (".hex > .oct", "true"), (".version < 1.2", "true"),
+        (".version <= 1.1", "true"), ("7 div .oct", "true"), ("contains 1.1 .xs", "true"),
+        ("[.version] = [.same]", "true"), ("{a: .oct} = {a: 7}", "true"), ("if .zero then 'y' else 'n'", "n"),
+        (".zero or 'none'", "none"), ("match .oct }}{{ case 7 }}seven{{ else }}other{{ end", "seven"),
+        (".xs[.oct - 7]", "1.10"), ("take .xs[1] .xs", "[1.10, +2]")])
+    assert(Int(1, Some("1.0")) == Real(1.0, Some("1.00")))
+    assert(Int(1, Some("same")) != Int(2, Some("same")))
+
+@test("integers past 64 bits compare as the reals that hold them")
+big_integers_compare()
+    val a = Real(9223372036854775808.0, Some("9223372036854775808"))
+    val b = Real(9223372036854775808.0, Some("9223372036854775809"))
+
+    assert(a == b)
+    assert_eq(ordering(a, b).unwrap(), 0)
+    assert_eq(ordering(a, Int(9223372036854775807)).unwrap(), 1)
+    assert_eq(text_of(list_of([a, b])), "[9223372036854775808, 9223372036854775809]")
+
+@test("what makes a string of a number uses its text")
+strings_use_text()
+    shows([("toString .version", "1.10"), ("'v' ++ .version", "v1.10"), (".oct ++ ''", "007"),
+        ("join ', ' .xs", "1.10, +2, 1.050"), ("querify {v: .version, n: .xs[1]}", "v=1.10&n=%2B2"),
+        ("jsonStr .hex", "0x1F"), ("printf '%s' .version", "1.10"), ("printf '%6s|' .version", "  1.10|"),
+        ("length (toString .big)", "20")])
+
+@test("printf's number conversions use the value")
+printf_uses_value()
+    shows([("printf '%.3f' .version", "1.100"), ("printf '%d' .oct", "7"), ("printf '%03d' .hex", "031"),
+        ("printf '%x' .hex", "1f"), ("printf '%b' .zero", "false")])
+
+@test("a refusal quotes the number as it was written")
+refusal_quotes_text()
+    assert_eq(bad(page(), "{{ take .version .xs }}"),
+        "`take`: the first argument should be a whole number, and is 1.10")
+
+private json_of(v: Value) -> string
+    var b = sysl.text.str_builder()
+
+    write_json(&b, v)
+    b.finish()
+
+@test("jsonify writes a number's text where it is a JSON number")
+json_keeps_text()
+    for t in ["0", "-0", "7", "1.10", "-1.10", "0.00", "10", "1e3", "1E+03", "1.50e-07", "12345678901234567890", "1e999"]
+        assert_eq(json_of(Real(0.5, Some(t))), t)
+        assert_eq(json_of(Int(5, Some(t))), t)
+
+    assert_eq(run(page(), "{{ jsonify {v: .version, xs: [.big]} }}"), "{\"v\":1.10,\"xs\":[12345678901234567890]}")
+
+@test("jsonify writes the value where the text is not a JSON number")
+json_stays_valid()
+    for t in ["", "-", "+1", "007", "-01", "00", "0x1F", "0o17", "0b1", "1_000", ".5", "5.", "-.5", "1.e3", "1e", "1e+",
+              "1.5e-", ".inf", "nan", " 1", "1 ", "1.2.3", "1e2.5", "--1", "1,2", "\"1\"", "1]"]
+        assert_eq(json_of(Real(0.5, Some(t))), "0.5", t)
+        assert_eq(json_of(Int(5, Some(t))), "5", t)
+
+    assert_eq(json_of(Real(1.0 / 0.0, Some(".inf"))), "null")
+    assert_eq(run(page(), "{{ jsonify [.oct, .hex, .xs[1]] }}"), "[7,31,2]")
+
+@test("jsonify of JSON data reads back as the same document")
+json_round_trip()
+    val text = "{\"v\":1.10,\"id\":12345678901234567890,\"n\":3,\"x\":9007199254740993.0,\"z\":0.00}"
+
+    assert_eq(run_json(text, "{{ jsonify . }}"), text)
+
+@test("a number written in a template is its value")
+literals_have_no_text()
+    shows([("1.10", "1.1"), ("007", "7"), ("-1.50", "-1.5"), ("take 1 [1.10]", "[1.1]")])

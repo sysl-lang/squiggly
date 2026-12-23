@@ -18,6 +18,9 @@ import sysl.time.{Date, Time, date_text, hour_of, minute_of, offset_text, second
  * **The four date and time forms become text in ISO 8601**, `2024-03-12`, `2024-03-12T09:30:00`,
  * `2024-03-12T09:30:00-07:00`, `09:30:00` -- which is what `format` and `unix` read, what sorts
  * correctly as text, and what prints sensibly where a template writes one out as it is.
+ *
+ * A `toml.Value` holds a number and not how it was written, so a number here has no text of its own:
+ * `1.10` prints `1.1`.
  */
 from_toml(v: toml.Value) -> Value
     v match
@@ -50,8 +53,11 @@ private const ExactRealWhole: long = 9007199254740992
  *
  * A whole number that fits 64 bits is an integer with every digit, however the document spelled it:
  * `3` and `1e3` are `Int`s, and so is `9007199254740993.0`, which a `real` would round. Any other
- * number with a fraction is the nearest `real`, and so is a whole number past 64 bits, which a
- * template value cannot hold exactly.
+ * number with a fraction is the nearest `real`, and so is a whole number past 64 bits.
+ *
+ * **A number with a fraction and a whole number past 64 bits keep their digits as text**, so `1.10`
+ * prints `1.10` and `12345678901234567890` prints every digit. The text is the one `json` has, which
+ * writes an exponent out: `1.50e-2` prints `0.0150`, and `1e3`, a plain integer there, prints `1000`.
  */
 from_json(v: Json) -> Value
     v match
@@ -79,7 +85,7 @@ end from_json
 // such -- stay the text they are.
 private from_digits(digits: string) -> Value
     parse_real(digits) match
-        Ok(x) -> Real(x)
+        Ok(x) -> Real(x, Some(digits))
         Err(_) -> Str(digits)
 
 // A number written with a fraction. It is an `Int` only where it is whole, fits a `long` and is
@@ -90,11 +96,12 @@ private from_decimal(d: Decimal) -> Value
             if whole.same(d) then
                 whole.to_long() match
                     Some(n) ->
-                        if n > ExactRealWhole || n < -ExactRealWhole then return Int(n)
+                        if n > ExactRealWhole || n < -ExactRealWhole then
+                            return Int(n, Some(d.to_text()))
                     None -> ()
         Err(_) -> ()
 
-    Real(d.to_real())
+    Real(d.to_real(), Some(d.to_text()))
 end from_decimal
 
 // `09:30:00`, with the fraction only where there is one.

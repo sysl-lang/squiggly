@@ -112,17 +112,19 @@ private want_str(a: Buf[Value], i: usize) -> Result[string, Fail] = a[i] match
     Str(s) -> Ok(s)
     v -> Err(Message(s"the ${ordinal(i)} argument should be a string, and is ${v.kind()}"))
 
+// A number to compute with, without the text it was written as: `abs`, `floor` and the rest answer a
+// number of their own even where it is the one they were given.
 private want_num(a: Buf[Value], i: usize) -> Result[Value, Fail] = a[i] match
-    Int(n) -> Ok(Int(n))
-    Real(x) -> Ok(Real(x))
+    Int(n, _) -> Ok(Int(n))
+    Real(x, _) -> Ok(Real(x))
     v -> Err(Message(s"the ${ordinal(i)} argument should be a number, and is ${v.kind()}"))
 
 // A whole number: an `Int`, or a `Real` with nothing after the point.
 private want_int(a: Buf[Value], i: usize) -> Result[long, Fail] = a[i] match
-    Int(n) -> Ok(n)
-    Real(x) ->
+    Int(n, _) -> Ok(n)
+    Real(x, _) ->
         if x == x.trunc() && x.abs() < 9.2e18 then Ok(long(x))
-        else Err(Message(s"the ${ordinal(i)} argument should be a whole number, and is $x"))
+        else Err(Message(s"the ${ordinal(i)} argument should be a whole number, and is ${text_of(a[i])}"))
     v -> Err(Message(s"the ${ordinal(i)} argument should be a whole number, and is ${v.kind()}"))
 
 private want_list(a: Buf[Value], i: usize) -> Result[Buf[Value], Fail] = a[i] match
@@ -155,21 +157,21 @@ private clamp(n: long, len: usize) -> usize = if n < 0 then 0 elif n > long(len)
 // -- numbers ---------------------------------------------------------------------------------------
 
 private b_abs(c: *Ctx, a: Buf[Value]) -> Result[Value, Fail] = want_num(a, 0)? match
-    Int(n) -> Ok(if n < 0 then arith(Sub, Int(0), Int(n)).unwrap_or(Null) else Int(n))
-    Real(x) -> Ok(Real(x.abs()))
+    Int(n, _) -> Ok(if n < 0 then arith(Sub, Int(0), Int(n)).unwrap_or(Null) else Int(n))
+    Real(x, _) -> Ok(Real(x.abs()))
     v -> Ok(v)
 
 private b_ceil(c: *Ctx, a: Buf[Value]) -> Result[Value, Fail] = want_num(a, 0)? match
-    Real(x) -> Ok(whole(x.ceil()))
+    Real(x, _) -> Ok(whole(x.ceil()))
     v -> Ok(v)
 
 private b_floor(c: *Ctx, a: Buf[Value]) -> Result[Value, Fail] = want_num(a, 0)? match
-    Real(x) -> Ok(whole(x.floor()))
+    Real(x, _) -> Ok(whole(x.floor()))
     v -> Ok(v)
 
 // Half away from zero, which is what a person rounding by hand does: `round 2.5` is `3`.
 private b_round(c: *Ctx, a: Buf[Value]) -> Result[Value, Fail] = want_num(a, 0)? match
-    Real(x) -> Ok(whole(x.round()))
+    Real(x, _) -> Ok(whole(x.round()))
     v -> Ok(v)
 
 // `max 3 7`, or `max [3, 7]`: the greatest of the arguments, or of one list's elements.
@@ -200,10 +202,11 @@ private b_sum(c: *Ctx, a: Buf[Value]) -> Result[Value, Fail]
 
     Ok(total)
 
-// `int`: a number truncated toward zero, or a string read as one.
+// `int`: a number truncated toward zero, or a string read as one. The answer has no written text, so
+// `int` of a document's `0x1F` prints `31`.
 private b_int(c: *Ctx, a: Buf[Value]) -> Result[Value, Fail] = a[0] match
-    Int(n) -> Ok(Int(n))
-    Real(x) -> Ok(whole(x.trunc()))
+    Int(n, _) -> Ok(Int(n))
+    Real(x, _) -> Ok(whole(x.trunc()))
     Str(s) -> parse_long(s.trim()) match
         Ok(n) -> Ok(Int(n))
         Err(_) -> parse_real(s.trim()) match
@@ -212,11 +215,12 @@ private b_int(c: *Ctx, a: Buf[Value]) -> Result[Value, Fail] = a[0] match
     Bool(b) -> Ok(Int(if b then 1 else 0))
     v -> wrong("int", v)
 
-// `float` and `number`: a number as it is, or a string read as one -- an integer if it is written
-// as one, so `number '42'` prints `42`.
+// `float` and `number`: a number's value, or a string read as one -- an integer if it is written as
+// one, so `number '42'` prints `42`. The answer has no written text, so `number` of a document's
+// `1.10` prints `1.1`, as `number '1.10'` does.
 private b_float(c: *Ctx, a: Buf[Value]) -> Result[Value, Fail] = a[0] match
-    Int(n) -> Ok(Int(n))
-    Real(x) -> Ok(Real(x))
+    Int(n, _) -> Ok(Int(n))
+    Real(x, _) -> Ok(Real(x))
     Str(s) -> parse_long(s.trim()) match
         Ok(n) -> Ok(Int(n))
         Err(_) -> parse_real(s.trim()) match
@@ -461,14 +465,21 @@ private b_jsonify(c: *Ctx, a: Buf[Value]) -> Result[Value, Fail]
     write_json(&b, a[0])
     Ok(Str(b.finish()))
 
-/** A value as JSON text: `null`, a lambda included, is `null`; a map is an object in its own order. */
+/** A value as JSON text: `null`, a lambda included, is `null`; a map is an object in its own order.
+ *
+ * **A number is the text it was written as where that is a JSON number**, so `1.10` and every digit of
+ * an integer past 64 bits are kept. Where it is not -- `007`, `0x1F`, `+1`, `1_000`, `.5` -- the number
+ * is written instead, and an infinity or a NaN, which JSON has no form for, is `null`.
+ */
 write_json(b: *sysl.text.StrBuilder, v: Value)
     v match
         Null -> b.push("null")
         Lambda(_) -> b.push("null")
         Bool(x) -> b.push(if x then "true" else "false")
-        Int(n) -> b.push(n.to_string())
-        Real(x) -> b.push(if x.is_finite() then x.to_string() else "null")
+        Int(_, Some(text)) if is_json_number(text) -> b.push(text)
+        Real(_, Some(text)) if is_json_number(text) -> b.push(text)
+        Int(n, _) -> b.push(n.to_string())
+        Real(x, _) -> b.push(if x.is_finite() then x.to_string() else "null")
         Str(s) ->
             b.push("\"")
             json_escape(b, s)
@@ -495,6 +506,43 @@ write_json(b: *sysl.text.StrBuilder, v: Value)
 
             b.push("}")
 end write_json
+
+// Whether `text` is a number as RFC 8259 spells one: an optional `-`, digits with no leading zero, and
+// then a fraction and an exponent, each with at least one digit where it is there at all.
+private is_json_number(text: string) -> bool
+    val b = text.bytes
+    val whole: usize = if b.len > 0 && b[0] == u8('-') then 1 else 0
+    var i = after_digits(b, whole)
+
+    if i == whole || (b[whole] == u8('0') && i > whole + 1) then return false
+
+    if i < b.len && b[i] == u8('.') then
+        val fraction = i + 1
+
+        i = after_digits(b, fraction)
+
+        if i == fraction then return false
+
+    if i < b.len && (b[i] == u8('e') || b[i] == u8('E')) then
+        i += 1
+
+        if i < b.len && (b[i] == u8('+') || b[i] == u8('-')) then i += 1
+
+        val exponent = i
+
+        i = after_digits(b, exponent)
+
+        if i == exponent then return false
+
+    i == b.len
+end is_json_number
+
+// Where the run of digits that starts at `from` ends, which is `from` itself where there is none.
+private after_digits(b: []const u8, from: usize) -> usize
+    var i = from
+
+    while i < b.len && b[i].is_digit() do i += 1
+    i
 
 private b_to_string(c: *Ctx, a: Buf[Value]) -> Result[Value, Fail] = Ok(Str(text_of(a[0])))
 

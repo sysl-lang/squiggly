@@ -72,8 +72,8 @@ private conversion(spec: string, conv: u8, v: Value) -> Result[string, string]
     if conv == u8('b') then return Ok(pad_spec(c_spec, if v.truthy() then "true" else "false"))
 
     val n = v match
-        Int(n) -> Some(n)
-        Real(x) -> Some(long(x))
+        Int(n, _) -> Some(n)
+        Real(x, _) -> Some(long(x))
         _ -> None
 
     val x = as_real(v)

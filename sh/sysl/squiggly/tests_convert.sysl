@@ -32,10 +32,18 @@ json_converts()
 // The `x` of `{"x": <number>}`, converted and then printed.
 private shown(number: string) -> string = run(number_doc(number), "{{ .x }}")
 
+// The same, as the number itself prints: `number` answers it without the text it was written as.
+private value_of(number: string) -> string = run(number_doc(number), "{{ number .x }}")
+
+// The `long` an `Int` holds, whatever it prints as.
+private whole_of(number: string) -> string = number_doc(number).get("x") match
+    Some(Int(n, _)) -> n.to_string()
+    _ -> "not an integer"
+
 private number_doc(number: string) -> Value = json_value("{\"x\": " + number + "}")
 
 private is_int(number: string) -> bool = number_doc(number).get("x").unwrap() match
-    Int(_) -> true
+    Int(_, _) -> true
     _ -> false
 
 @test("a whole JSON number that fits 64 bits is an integer with every digit")
@@ -53,41 +61,57 @@ json_whole_numbers()
 
 @test("a whole number written with a fraction keeps the digits a real would round off")
 json_whole_decimals()
-    assert_eq(shown("9007199254740993.0"), "9007199254740993")
-    assert_eq(shown("-9007199254740993.00"), "-9007199254740993")
-    assert_eq(shown("9223372036854775807.0"), "9223372036854775807")
-    assert_eq(shown("-9223372036854775808.0"), "-9223372036854775808")
+    assert_eq(whole_of("9007199254740993.0"), "9007199254740993")
+    assert_eq(whole_of("-9007199254740993.00"), "-9007199254740993")
+    assert_eq(whole_of("9223372036854775807.0"), "9223372036854775807")
+    assert_eq(whole_of("-9223372036854775808.0"), "-9223372036854775808")
+    assert_eq(shown("9007199254740993.0"), "9007199254740993.0")
+    assert_eq(shown("-9007199254740993.00"), "-9007199254740993.00")
     assert(is_int("9007199254740993.0"))
     assert(is_int("-9007199254740993.0"))
 
     // Within what a `real` counts exactly, a number written with a fraction stays a `real`.
     assert(!is_int("9007199254740992.0"))
     assert(!is_int("1.0"))
-    assert_eq(shown("1.0"), "1")
+    assert_eq(shown("1.0"), "1.0")
+    assert_eq(value_of("1.0"), "1")
 
-@test("a JSON number with a fraction is the nearest real")
+@test("a JSON number with a fraction is the nearest real, and prints the digits it was written with")
 json_fractions()
-    assert_eq(shown("0.10"), "0.1")
-    assert_eq(shown("2.50"), "2.5")
-    assert_eq(shown("-0.0"), "0")
-    assert_eq(shown("1.5e-2"), "0.015")
-    assert_eq(shown("1e-400"), "0")
-    assert_eq(shown("0.1234567890123456789"), "0.12345678901234568")
-    assert_eq(shown("9007199254740993.5"), "9007199254740994")
+    assert_eq(shown("0.10"), "0.10")
+    assert_eq(shown("2.50"), "2.50")
+    assert_eq(shown("-0.0"), "0.0")
+    assert_eq(shown("1.50e-2"), "0.0150")
+    assert_eq(shown("0.1234567890123456789"), "0.1234567890123456789")
+    assert_eq(shown("9007199254740993.5"), "9007199254740993.5")
+    assert_eq(value_of("0.10"), "0.1")
+    assert_eq(value_of("1.50e-2"), "0.015")
+    assert_eq(value_of("1e-400"), "0")
+    assert_eq(value_of("0.1234567890123456789"), "0.12345678901234568")
+    assert_eq(value_of("9007199254740993.5"), "9007199254740994")
     assert(!is_int("9007199254740993.5"))
 
 @test("a JSON number past 64 bits is the nearest real, and past every real an infinity")
 json_past_long()
     assert(!is_int("9223372036854775808"))
     assert(!is_int("9223372036854775808.0"))
-    assert_eq(shown("9223372036854775808"), "9223372036854776000")
-    assert_eq(shown("-9223372036854775809"), "-9223372036854776000")
-    assert_eq(shown("9223372036854775808.0"), "9223372036854776000")
-    assert_eq(shown("123456789012345678901234567890"), "123456789012345680000000000000")
-    assert_eq(shown("100000000000000000000000000000.5"), "100000000000000000000000000000")
-    assert_eq(shown("1e400"), "inf")
-    assert_eq(shown("-1e400"), "-inf")
-    assert_eq(shown("1" + "0".repeat(400) + ".5"), "inf")
+    assert_eq(value_of("9223372036854775808"), "9223372036854776000")
+    assert_eq(value_of("-9223372036854775809"), "-9223372036854776000")
+    assert_eq(value_of("9223372036854775808.0"), "9223372036854776000")
+    assert_eq(value_of("123456789012345678901234567890"), "123456789012345680000000000000")
+    assert_eq(value_of("100000000000000000000000000000.5"), "100000000000000000000000000000")
+    assert_eq(value_of("1e400"), "inf")
+    assert_eq(value_of("-1e400"), "-inf")
+    assert_eq(value_of("1" + "0".repeat(400) + ".5"), "inf")
+
+@test("a JSON number past 64 bits prints every digit, and past every real too")
+json_past_long_digits()
+    for t in ["9223372036854775808", "-9223372036854775809", "9223372036854775808.0",
+              "123456789012345678901234567890", "100000000000000000000000000000.5"]
+        assert_eq(shown(t), t)
+
+    assert_eq(shown("1e400"), "1" + "0".repeat(400))
+    assert_eq(shown("1" + "0".repeat(400) + ".5"), "1" + "0".repeat(400) + ".5")
 
 @test("a hand-built Big that is no number stays its text")
 json_big_text()
